@@ -1,5 +1,6 @@
 <?php
 include 'fonction.php';
+require_once __DIR__ . '/bareme.php';
 exiger_admin('Résultats');
 
 $titre = $_GET['title'] ?? 'Résultats';
@@ -32,13 +33,14 @@ if (!$fichier) {
 
     foreach ($grouped as $categorie => $athletes) {
         echo "<div class='admin-panel'><h2 style='text-transform:capitalize'>" . e($categorie) . "</h2>";
-        echo "<div class='tableau-conteneur'><table class='tableau tableau--empile'><thead><tr><th>Nom</th><th>Club</th>";
+        echo "<div class='tableau-conteneur'><table class='tableau tableau--empile'><thead><tr><th>Clt</th><th>Nom</th><th>Club</th>";
         if ($discipline === 'triathle') echo "<th>Temps natation</th><th>Points natation</th>";
         echo "<th>Temps laser run</th><th>Points laser run</th>";
         if ($discipline === 'triathle') echo "<th>Total</th>";
         echo "</tr></thead><tbody>";
-        foreach ($athletes as $a) {
-            echo "<tr><td data-title='Nom'>" . e($a['nom'] ?? '') . "</td><td data-title='Club'>" . e($a['club'] ?? '') . "</td>";
+        $rang = 0;
+        foreach (classer($athletes) as $a) {
+            echo "<tr><td data-title='Clt'>" . (isset($a['total']) ? ++$rang : '') . "</td><td data-title='Nom'>" . e($a['nom'] ?? '') . "</td><td data-title='Club'>" . e($a['club'] ?? '') . "</td>";
             if ($discipline === 'triathle') {
                 echo "<td data-title='Temps natation'>" . e($a['temps_natation_brut'] ?? '') . "</td><td data-title='Points natation'>" . e($a['points_nat'] ?? '') . "</td>";
             }

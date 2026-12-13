@@ -1,5 +1,6 @@
 <?php
 include 'fonction.php';
+require_once __DIR__ . '/bareme.php';
 exiger_admin('Créer une compétition');
 
 $message = null;
@@ -16,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (is_dir($dossier)) {
             $message = ['Une compétition porte déjà ce nom dans cette discipline.', 'erreur'];
         } elseif (mkdir($dossier, 0755, true)) {
-            file_put_contents("$dossier/athletes.json", json_encode(['athletes' => []], JSON_PRETTY_PRINT));
+            file_put_contents("$dossier/athletes.json", json_encode(['bareme' => BAREME_VERSION, 'athletes' => []], JSON_PRETTY_PRINT));
             header('Location: ajouter_athletes.php?competition=' . urlencode($nom) . '&discipline=' . urlencode($discipline) . '&cree=1');
             exit;
         } else {

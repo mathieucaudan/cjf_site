@@ -1,5 +1,6 @@
 <?php
 include 'fonction.php';
+require_once __DIR__ . '/bareme.php';
 exiger_admin('Temps de natation');
 
 $discipline = $_GET["discipline"] ?? 'triathle';
@@ -16,113 +17,34 @@ if (!file_exists($fileName)) {
     exit;
 }
 
-$athletes_data = json_decode(file_get_contents($fileName), true);
+$athletes_data = json_decode(file_get_contents($fileName), true) ?: [];
+$fige = ancien_bareme($athletes_data);
 
-// === Détection du format ===
-$isFlat = isset($athletes_data['athletes']) && is_array($athletes_data['athletes']);
-
-// Vue par catégorie
-$grouped = [];
-if ($isFlat) {
-    foreach ($athletes_data['athletes'] as $k => &$a) {
-        $cat = $a['categorie'] ?? 'Sans catégorie';
-        $grouped[$cat][] = &$athletes_data['athletes'][$k];
-    }
-    unset($a);
-} else {
-    $grouped = $athletes_data;
-}
-
-// Distances de référence natation
-$categories = [
-    'senior hommes' => ['nat' => 150],
-    'senior femmes' => ['nat' => 150],
-    'u22 hommes' => ['nat' => 150],
-    'u22 femmes' => ['nat' => 150],
-    'u19 hommes' => ['nat' => 150],
-    'u19 femmes' => ['nat' => 150],
-    'u17 hommes' => ['nat' => 150],
-    'u17 femmes' => ['nat' => 150],
-    'u15 garcons' => ['nat' => 80],
-    'u15 filles' => ['nat' => 80],
-    'u13 garcons' => ['nat' => 80],
-    'u13 filles' => ['nat' => 80],
-    'u11 garcons' => ['nat' => 45],
-    'u11 filles' => ['nat' => 45],
-    'u9 garcons' => ['nat' => 45],
-    'u9 filles' => ['nat' => 45],
-    'm40 hommes' => ['nat' => 80],
-    'm40 femmes' => ['nat' => 80],
-    'm50 hommes' => ['nat' => 80],
-    'm50 femmes' => ['nat' => 80],
-    'm60 hommes' => ['nat' => 45],
-    'm60 femmes' => ['nat' => 45],
-    'm70 hommes' => ['nat' => 45],
-    'm70 femmes' => ['nat' => 45],
-    'para hommes' => ['nat' => 45],
-    'para femmes' => ['nat' => 45],
-    'open hommes' => ['nat' => 80],
-    'open femmes' => ['nat' => 80],
-];
-
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["temps_natation"])) {
-    $base_pts_nat = 250;
-    $temps_saisis = $_POST["temps_natation"];
-
-    foreach ($grouped as $categorie => &$athletes) {
-        foreach ($athletes as &$athlete) {
-            $nom = $athlete['nom'];
-            if (isset($temps_saisis[$nom]) && trim($temps_saisis[$nom]) !== "") {
-                $temps_nat = strtolower(trim($temps_saisis[$nom]));
-                $athlete['temps_natation_brut'] = $temps_nat;
-
-                if ($temps_nat === 'dns' || $temps_nat === 'dnf') {
-                    $athlete['temps_natation'] = $temps_nat;
-                    $athlete['points_nat'] = 0;
-                } else {
-                    // formats acceptés: 1'12''34
-                    if (preg_match("/^(\d+)'(\d{1,2})''(\d{1,2})$/", $temps_nat, $m)) {
-                        $minutes = (int)$m[1];
-                        $secondes = (int)$m[2];
-                        $centiemes = (int)$m[3];
-                        $total_seconds = $minutes * 60 + $secondes + ($centiemes / 100);
-
-                        $ref_nat = $categories[$categorie]['nat'] ?? 150;
-                        $diff = $total_seconds - $ref_nat;
-                        $penalite = floor($diff * 2);
-                        $points_nat = $base_pts_nat - $penalite;
-                        $athlete['points_nat'] = max($points_nat, 0);
-                        $athlete['temps_natation'] = $temps_nat;
-                    } else {
-                        $athlete['points_nat'] = 0;
-                        $athlete['temps_natation'] = 'format invalide';
-                    }
-                }
-
-                $athlete['total'] = ($athlete['points_nat'] ?? 0) + ($athlete['points_lr'] ?? 0);
-            }
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    if (($_POST['action'] ?? '') === 'recalculer') {
+        recalculer_competition($athletes_data, $discipline);
+    } elseif (!$fige && isset($_POST["temps_natation"])) {
+        foreach ($_POST["temps_natation"] as $id => $saisie) {
+            if (!isset($athletes_data['athletes'][$id])) continue;
+            $athletes_data['athletes'][$id]['temps_natation_brut'] = strtolower(trim($saisie));
+            $athletes_data['athletes'][$id]['penalite_nat'] = !empty($_POST['penalite'][$id]);
         }
-        unset($athlete);
-
-        usort($athletes, fn($a, $b) => ($b['points_nat'] ?? 0) <=> ($a['points_nat'] ?? 0));
-        $leader_points = $athletes[0]['points_nat'] ?? 0;
-        foreach ($athletes as &$athlete) {
-            $athlete['diff_points_leader'] = max(0, $leader_points - ($athlete['points_nat'] ?? 0));
-        }
-    }
-    unset($athletes);
-
-    if ($isFlat) {
-        file_put_contents($fileName, json_encode($athletes_data, JSON_PRETTY_PRINT));
+        $athletes_data['bassin_50m'] = !empty($_POST['bassin_50m']);
+        recalculer_competition($athletes_data, $discipline);
     } else {
-        file_put_contents($fileName, json_encode($grouped, JSON_PRETTY_PRINT));
+        header('Location: ?' . $q);
+        exit;
     }
-
+    file_put_contents($fileName, json_encode($athletes_data, JSON_PRETTY_PRINT), LOCK_EX);
     header('Location: ?' . $q . '&success=1');
     exit;
 }
 
-
+// Vue par catégorie, chaque athlète gardant son identifiant
+$grouped = [];
+foreach ($athletes_data['athletes'] ?? [] as $id => $a) {
+    $grouped[$a['categorie'] ?? 'Sans catégorie'][$id] = $a;
+}
 
 $cat_names = array_keys($grouped);
 sort($cat_names, SORT_NATURAL | SORT_FLAG_CASE);
@@ -135,6 +57,7 @@ echo "<section class='section section--serre'><div class='wrap'>";
 echo "<p class='fil'><a href='compet.php'>Compétitions</a> / <a href='ajouter_athletes.php?$q'>Athlètes</a> / Temps de natation</p>";
 if (isset($_GET['success'])) message_admin('Temps enregistrés.');
 if (!$cat_names) echo "<div class='admin-panel'><p>Aucun athlète inscrit. <a href='ajouter_athletes.php?$q'>Ajouter des athlètes</a>.</p></div>";
+if ($fige) message_ancien_bareme($q);
 echo "<div class='tabs'>";
 foreach ($cat_names as $cat) {
     $id = md5($cat);
@@ -147,6 +70,8 @@ foreach ($cat_names as $cat) {
     $id = md5($cat);
     echo "<div class='tabcontent' id='tab_$id' style='display:none;'>";
     echo "<div class='admin-panel'><h2 style='text-transform:capitalize'>".htmlspecialchars($cat)."</h2>";
+    $b = bareme_natation($cat);
+    echo "<p>" . $b['distance'] . " m — 250 points en " . e(ecrire_temps($b['ref'])) . ", " . $b['pts_seconde'] . " points par seconde.</p>";
     
     $title = 'Résultat Natation ' . $nom_competition;
     $titledoc = $title . " $cat";
@@ -164,12 +89,13 @@ foreach ($cat_names as $cat) {
                 <th>Points Natation</th>
                 <th>Différence Leader</th>
                 <th>Saisie</th>
+                <th>Pénalité (-10)</th>
             </tr></thead><tbody>";
 
     $rows = $grouped[$cat];
-    usort($rows, fn($a,$b)=>strcmp($b['nom'],$a['nom']));
+    uasort($rows, fn($a,$b)=>strcmp($b['nom'],$a['nom']));
 
-    foreach ($rows as $ath) {
+    foreach ($rows as $id => $ath) {
         echo "<tr>
                 <td>".htmlspecialchars($ath['nom'])."</td>
                 <td>".htmlspecialchars($ath['club'] ?? '')."</td>
@@ -177,16 +103,18 @@ foreach ($cat_names as $cat) {
                 <td>".e($ath['points_nat'] ?? '')."</td>
                 <td>".e($ath['diff_points_leader'] ?? '')."</td>
                 <td>
-                    <input type='text' 
-                           name='temps_natation[".htmlspecialchars($ath['nom'])."]'
-                           value='".htmlspecialchars($ath['temps_natation_brut'] ?? '')."'
+                    <input type='text'
+                           name='temps_natation[".e($id)."]'
+                           value='".e($ath['temps_natation_brut'] ?? '')."'
                            placeholder=\"ex : 1'12''34 ou dns\">
                 </td>
+                <td><input type='checkbox' name='penalite[".e($id)."]' value='1'".(!empty($ath['penalite_nat']) ? ' checked' : '')." aria-label='Pénalité'></td>
             </tr>";
     }
 
     echo "</tbody></table></div>
-          <div class='boutons' style='margin-top:18px'><button type='submit' class='w3-button'>Enregistrer les temps de la catégorie</button></div>
+          <p><label><input type='checkbox' name='bassin_50m' value='1'".(!empty($athletes_data['bassin_50m']) ? ' checked' : '')."> 100 m nagé en bassin de 50 m (+8 points au total, classements nationaux)</label></p>
+          <div class='boutons' style='margin-top:18px'><button type='submit' class='w3-button'".($fige ? ' disabled' : '').">Enregistrer les temps de la catégorie</button></div>
           </form></div></div>";
 }
 echo "</div>";

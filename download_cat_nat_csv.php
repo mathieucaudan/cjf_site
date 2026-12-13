@@ -60,6 +60,14 @@ $categories = [
 // Lecture des données du fichier JSON
 $athletes_data = json_decode(file_get_contents($file), true);
 
+if (isset($athletes_data['athletes'])) {
+    $par_categorie = [];
+    foreach ($athletes_data['athletes'] as $a) {
+        $par_categorie[$a['categorie'] ?? ''][] = $a;
+    }
+    $athletes_data = $par_categorie;
+}
+
 if (!isset($athletes_data[$categorie])) {
     header('Content-Type: text/plain');
     echo "Catégorie non trouvée.";
@@ -97,7 +105,7 @@ $sexe = match ($dernier_mot) {
 };
 
 $row = 2;
-$prefix_dossard = $categories[$categorie] * 100;
+$prefix_dossard = ($categories[$categorie] ?? 30) * 100;
  
 $compteur = 1;
 
