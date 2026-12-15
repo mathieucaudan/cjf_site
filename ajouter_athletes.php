@@ -55,6 +55,19 @@ bandeau($competition, 'Athlètes inscrits en ' . ($discipline === 'triathle' ? '
     </div>
 
     <div class="admin-panel">
+      <h2>Importer un fichier CSV</h2>
+      <p>Colonnes : <strong>nom ; prénom ; club ; catégorie</strong> (une ligne par athlète, en-tête facultatif).
+        Catégories acceptées : « Senior Hommes », « U15 Filles », « Master 40 Femmes », etc.
+        <a href="#" id="modele-csv">Télécharger un modèle</a></p>
+      <form id="form-import" class="formulaire">
+        <label for="csv-fichier">Fichier CSV</label>
+        <input id="csv-fichier" class="w3-input" type="file" name="csv" accept=".csv,.txt,text/csv" required>
+        <button class="w3-button" type="submit">Importer les athlètes</button>
+      </form>
+      <div id="import-resultat" role="status"></div>
+    </div>
+
+    <div class="admin-panel">
       <h2>Athlètes inscrits</h2>
       <p>Cliquez sur une catégorie pour modifier ou retirer ses athlètes.</p>
       <div id="athletes-container"></div>
@@ -177,6 +190,55 @@ formAdd.addEventListener('submit', async e => {
         formAdd.reset();
         loadAthletes();
     } else alert(data.error);
+});
+
+// Import CSV
+const formImport = document.getElementById('form-import');
+const importResultat = document.getElementById('import-resultat');
+
+function echapper(t) {
+    return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+formImport.addEventListener('submit', async e => {
+    e.preventDefault();
+    const bouton = formImport.querySelector('button');
+    const fd = new FormData(formImport);
+    fd.append('discipline', <?= json_encode($discipline) ?>);
+    fd.append('competition', <?= json_encode($competition) ?>);
+    bouton.disabled = true;
+    importResultat.innerHTML = '';
+    try {
+        const res = await fetch('endpoints/import_athletes.php', { method: 'POST', headers: {'X-CSRF-Token': window.CJF_CSRF}, body: fd });
+        const data = await res.json();
+        if (!data.ok) {
+            importResultat.innerHTML = `<div class="message message--erreur">${echapper(data.error)}</div>`;
+            return;
+        }
+        const ignores = [...data.doublons, ...data.refuses];
+        let html = `<div class="message message--ok">${data.ajoutes} athlète(s) ajouté(s).</div>`;
+        if (ignores.length) {
+            html += `<div class="message message--erreur"><p>${ignores.length} ligne(s) ignorée(s) :</p><ul>` +
+                ignores.map(r => `<li>Ligne ${r.ligne} : ${echapper(r.raison)}</li>`).join('') + '</ul></div>';
+        }
+        importResultat.innerHTML = html;
+        formImport.reset();
+        loadAthletes();
+    } catch (err) {
+        importResultat.innerHTML = '<div class="message message--erreur">L\'import a échoué. Rechargez la page et réessayez.</div>';
+    } finally {
+        bouton.disabled = false;
+    }
+});
+
+document.getElementById('modele-csv').addEventListener('click', ev => {
+    ev.preventDefault();
+    const modele = '﻿nom;prénom;club;catégorie\r\nDUPONT;Marie;CJF;Senior Femmes\r\nMARTIN;Paul;Rennes;U15 Garçons\r\n';
+    const lien = document.createElement('a');
+    lien.href = URL.createObjectURL(new Blob([modele], {type: 'text/csv;charset=utf-8'}));
+    lien.download = 'modele_athletes.csv';
+    lien.click();
+    URL.revokeObjectURL(lien.href);
 });
 
 // Sauvegarde / suppression
