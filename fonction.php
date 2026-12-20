@@ -346,6 +346,17 @@ function message_admin($texte, $type = 'ok')
     echo "<div class='message message--$type' role='status'>" . e($texte) . "</div>";
 }
 
+/** Avertissement d'une compétition notée avec l'ancien barème, avec recalcul volontaire. */
+function message_ancien_bareme($q)
+{
+    echo "<div class='admin-panel'>
+        <p><strong>Résultats calculés avec l'ancien barème.</strong> Ils sont conservés tels quels et la saisie est bloquée.</p>
+        <form method='post' action='?" . e($q) . "' onsubmit=\"return confirm('Recalculer tous les points avec le barème " . BAREME_VERSION . " ? Les anciens points seront remplacés.')\">
+            " . champ_csrf() . "<input type='hidden' name='action' value='recalculer'>
+            <button type='submit' class='btn btn--danger btn--petit'>Recalculer avec le barème " . BAREME_VERSION . "</button>
+        </form></div>";
+}
+
 /**
  * Bouton de suppression : formulaire POST (jeton CSRF ajouté automatiquement),
  * avec confirmation. $ancre : onglet à rouvrir après l'action. $champs : champs cachés en plus.

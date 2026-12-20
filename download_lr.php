@@ -75,10 +75,8 @@ if (isset($_GET['title']) && isset($_GET['file']) && isset($_GET['discipline']))
             // ---------- TRAITEMENT PAR CATÉGORIE ----------
             foreach ($grouped as $categorie => $athletes) {
 
-                // ----- TRIER PAR POINTS DESC -----
-                usort($athletes, function ($a, $b) {
-                    return ($b["points_lr"] ?? 0) <=> ($a["points_lr"] ?? 0);
-                });
+                // Classement au total (en laser run seul, total = points du laser run)
+                usort($athletes, fn($a, $b) => ($b["total"] ?? -1) <=> ($a["total"] ?? -1));
 
                 echo "<h2>" . ucfirst($categorie) . "</h2>";
 

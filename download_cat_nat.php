@@ -116,9 +116,9 @@ if (isset($_GET['title']) && isset($_GET['file']) && isset($_GET['cat'])) {
                     $points = $ath['points_nat'] ?? 0;
                     $diff_points = max(0, $leader_points - $points);
 
-                    // 1 seconde = 2 points -> diff_seconds = diff_points / 2
+                    // Handicap start : 1 point d'écart = 1 seconde de retard au départ
                     if ($diff_points > 0 && $leader_points > 0) {
-                        $diff_seconds = $diff_points / 2.0;
+                        $diff_seconds = $diff_points;
                         $min = floor($diff_seconds / 60);
                         $sec = floor($diff_seconds % 60);
                         $display_diff = sprintf("%d'%02d", $min, $sec);
