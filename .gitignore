@@ -3,6 +3,8 @@ connexion.txt
 *.log
 cjf_prive/
 comptes.json
+# Anciens comptes admin à la racine (remplacés par cjf_prive/comptes.json)
+/athletes.json
 
 # Fichiers temporaires
 .DS_Store

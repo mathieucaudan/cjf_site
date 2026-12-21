@@ -36,6 +36,7 @@ function fichier_comptes()
     if ($prive && file_exists($prive . '/comptes.json')) {
         return $prive . '/comptes.json';
     }
+    // Ancien emplacement, non suivi par Git : seulement tant que comptes.json n'est pas créé.
     return __DIR__ . '/athletes.json';
 }
 
