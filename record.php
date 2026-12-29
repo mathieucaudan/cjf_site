@@ -44,17 +44,26 @@ bandeau('Records du club', 'Les meilleures performances des athlètes du CJF, ca
               <tr><th>Catégorie</th><th><?= $titreChamp ?></th><th>Athlète</th><th>Date</th><th>Lieu</th></tr>
             </thead>
             <tbody>
-              <?php foreach ($records[$cle] ?? [] as $r):
+              <?php foreach ($records[$cle] ?? [] as $position => $entree):
+                // U19, U22 et Senior en laser run et triathlé : une ligne par période
+                $lignes = record_a_periodes($cle, $position)
+                    ? ['avant' => $entree, 'depuis' => $entree['depuis_2026'] ?? []]
+                    : [$entree];
+                foreach ($lignes as $periode => $r):
+                $categorie = e($entree['categorie']);
+                if (isset(RECORD_PERIODES[$periode])) {
+                    $categorie = "<span>$categorie <small class='periode'>" . e(RECORD_PERIODES[$periode]) . "</small></span>";
+                }
                 $athlete = trim(($r['prenom'] ?? '') . ' ' . ($r['nom'] ?? ''));
                 if ($athlete === '- -') $athlete = '-'; ?>
                 <tr>
-                  <td data-title="Catégorie" class="cat"><?= e($r['categorie']) ?></td>
+                  <td data-title="Catégorie" class="cat"><?= $categorie ?></td>
                   <td data-title="<?= $titreChamp ?>"><?= case_record($r[$champ] ?? '', 'perf') ?></td>
                   <td data-title="Athlète"><?= case_record($athlete) ?></td>
                   <td data-title="Date"><?= case_record($r['date'] ?? '') ?></td>
                   <td data-title="Lieu"><?= case_record($r['lieux'] ?? '') ?></td>
                 </tr>
-              <?php endforeach; ?>
+              <?php endforeach; endforeach; ?>
             </tbody>
           </table>
         </div>
