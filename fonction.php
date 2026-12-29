@@ -558,6 +558,124 @@ function suppImageCarousel()
     echo "</div>";
 }
 
+/* ---------------------------------------------------------------------
+   Records du club
+   --------------------------------------------------------------------- */
+
+/** Disciplines de record.json => champ qui contient la performance. */
+const RECORD_CHAMPS = ['Laser Run' => 'temps', 'Triathlé' => 'points', 'Tetrathlon' => 'points', 'Pentathlon' => 'points'];
+
+/** Depuis 2026, certaines catégories tirent à 5 tirs : leurs records ne se comparent plus aux anciens. */
+const RECORD_PERIODES = ['avant' => 'Avant 2026', 'depuis' => 'Depuis 2026 (5 tirs)'];
+const RECORD_PIVOT = '2026-01-01';
+
+/** Disciplines et positions (U19 F à Senior H) qui ont un record par période. */
+const RECORD_DISCIPLINES_PERIODES = ['Laser Run', 'Triathlé'];
+const RECORD_CATEGORIES_PERIODES = [10, 11, 12, 13, 14, 15];
+
+/**
+ * Vrai si cette catégorie a deux records : « Avant 2026 » (champs habituels)
+ * et « Depuis 2026 » (sous-clé facultative "depuis_2026" de la même entrée).
+ */
+function record_a_periodes($discipline, $cat)
+{
+    return in_array($discipline, RECORD_DISCIPLINES_PERIODES, true) && in_array($cat, RECORD_CATEGORIES_PERIODES, true);
+}
+
+/** Performance comparable : secondes pour un temps « mm'ss », sinon nombre de points. Null s'il n'y a pas de record. */
+function record_valeur($perf, $champ)
+{
+    $perf = trim((string) $perf);
+    if ($champ === 'temps') {
+        return preg_match("/^(\d{1,2})'(\d{2})$/", $perf, $m) ? $m[1] * 60 + $m[2] : null;
+    }
+    return ctype_digit($perf) ? (int) $perf : null;
+}
+
+/**
+ * Enregistre un record « Depuis 2026 », puis le reporte de U19 vers U22, puis Senior (même sexe)
+ * tant qu'il bat le record « Depuis 2026 » en place. Les records « Avant 2026 » ne sont jamais touchés.
+ */
+function record_ajouter_depuis_2026($entrees, $cat, $champ, $record)
+{
+    $entrees[$cat]['depuis_2026'] = $record;
+    $nouveau = record_valeur($record[$champ], $champ);
+    for ($sup = $cat + 2; in_array($sup, RECORD_CATEGORIES_PERIODES, true) && isset($entrees[$sup]); $sup += 2) {
+        $actuel = record_valeur($entrees[$sup]['depuis_2026'][$champ] ?? '', $champ);
+        $battu = $actuel === null || ($champ === 'temps' ? $nouveau < $actuel : $nouveau > $actuel);
+        if (!$battu) {
+            break;
+        }
+        $entrees[$sup]['depuis_2026'] = $record;
+    }
+    return $entrees;
+}
+
+/**
+ * Champs du formulaire de record, toujours sous forme de texte (vide si absent ou mal formé).
+ * Les téléphones tapent souvent une apostrophe courbe : elle est ramenée à l'apostrophe droite.
+ */
+function record_saisie()
+{
+    $saisie = [];
+    foreach (['nom', 'prenom', 'date', 'lieu', 'temps', 'points', 'categorie', 'periode', 'confirme_avant'] as $nom) {
+        $valeur = $_POST[$nom] ?? '';
+        $saisie[$nom] = is_string($valeur) ? str_replace('’', "'", $valeur) : '';
+    }
+    return $saisie;
+}
+
+/** Contrôle une saisie de record. Renvoie la liste des erreurs, vide si tout est bon. */
+function record_erreurs($discipline, $saisie, $data)
+{
+    if (empty($data[$discipline])) {
+        return ["Le fichier des records est illisible. Rien n'a été enregistré."];
+    }
+    $erreurs = [];
+    foreach (['nom' => 'Le nom', 'prenom' => 'Le prénom', 'lieu' => 'Le lieu'] as $nom => $libelle) {
+        if (trim($saisie[$nom]) === '' || !preg_match("/^[\p{L}\s,'\-]+$/uD", $saisie[$nom])) {
+            $erreurs[] = "$libelle est vide ou contient un caractère non autorisé (lettres, espaces, virgules, apostrophes et tirets seulement).";
+        }
+    }
+    if (RECORD_CHAMPS[$discipline] === 'temps') {
+        if (!preg_match("/^\d{1,2}'[0-5]\d$/D", $saisie['temps'])) {
+            $erreurs[] = "Le temps doit être au format mm'ss, par exemple 10'38.";
+        }
+    } elseif (!preg_match('/^\d+$/D', $saisie['points'])) {
+        $erreurs[] = 'Les points doivent être un nombre entier.';
+    }
+
+    $date = null;
+    if (preg_match('#^(\d{2})/(\d{2})/(\d{4})$#D', $saisie['date'], $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+        $date = "$m[3]-$m[2]-$m[1]";
+    } else {
+        $erreurs[] = "La date n'existe pas ou n'est pas au format jj/mm/aaaa.";
+    }
+
+    $cat = (int) $saisie['categorie'];
+    if ((string) $cat !== $saisie['categorie'] || !isset($data[$discipline][$cat])) {
+        $erreurs[] = 'Catégorie inconnue.';
+    } elseif (!record_a_periodes($discipline, $cat)) {
+        if ($saisie['periode'] !== '') {
+            $erreurs[] = "Cette catégorie n'a qu'un seul record, sans période.";
+        }
+    } elseif (!isset(RECORD_PERIODES[$saisie['periode']])) {
+        $erreurs[] = 'Choisissez la période : avant 2026 ou depuis 2026.';
+    } elseif ($saisie['periode'] === 'avant') {
+        if ($date && $date >= RECORD_PIVOT) {
+            $erreurs[] = "Un record « Avant 2026 » doit avoir une date antérieure au 01/01/2026.";
+        }
+        if ($saisie['confirme_avant'] !== '1') {
+            $erreurs[] = 'Cochez la case de confirmation pour corriger un record « Avant 2026 ».';
+        }
+    } elseif ($date && $date < RECORD_PIVOT) {
+        $erreurs[] = "Un record « Depuis 2026 » doit avoir une date à partir du 01/01/2026.";
+    } elseif ($date && $date > (new DateTime('now', new DateTimeZone('Europe/Paris')))->format('Y-m-d')) {
+        $erreurs[] = 'La date du record est dans le futur.';
+    }
+    return $erreurs;
+}
+
 function changeRecord()
 {
     if (isset($_SESSION['role'])) {
@@ -566,21 +684,30 @@ function changeRecord()
             $formSubmitted = false; // Variable pour vérifier si le formulaire a été soumis
 
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-                $discipline = $_POST['discipline'];
+                $discipline = $_POST['discipline'] ?? '';
+                $data = lire_json('record.json');
+                $saisie = record_saisie();
+                $erreurs = [];
 
                 // JavaScript pour masquer le formulaire de choix
                 echo "<script>
                     document.getElementById('discipline-form').style.display = 'none';
                 </script>";
 
-                // Vérifiez si une discipline a été choisie
-                if (!empty($discipline)) {
+                // Vérifiez si une discipline connue a été choisie
+                if (is_string($discipline) && isset(RECORD_CHAMPS[$discipline])) {
                     $disciplineChosen = true;
+                } else {
+                    $erreurs[] = 'Choisissez une discipline dans la liste.';
                 }
 
-                // Vérifiez si le formulaire a été soumis avec succès (vous devrez ajouter votre propre logique de validation ici)
-                if (isset($_POST['categorie'])) {
-                    $formSubmitted = true;
+                // Le formulaire n'est accepté que si toute la saisie est valide
+                if ($disciplineChosen && isset($_POST['categorie'])) {
+                    $erreurs = record_erreurs($discipline, $saisie, $data);
+                    $formSubmitted = !$erreurs;
+                }
+                foreach ($erreurs as $erreur) {
+                    message_admin($erreur, 'erreur');
                 }
             }
             // Affichez le bouton de retour uniquement lorsque la discipline a été choisie
@@ -606,24 +733,22 @@ function changeRecord()
                 </div>";
             }
 
-            if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-                if ($formSubmitted) {
-                    echo "<div class='message message--ok'>Record enregistré.</div>";
-                } else {
+            if ($_SERVER['REQUEST_METHOD'] === 'POST' && $disciplineChosen) {
+                if (!$formSubmitted) {
                     echo "
                     <div class='admin-panel'>
                         <div class='w3-content'>
                             <form class='formulaire' action='' method='POST' enctype='multipart/form-data'>
-                                <h2>Nouveau record : $discipline</h2>
-                                <label for='rec-nom'>Nom</label><input id='rec-nom' class='w3-input w3-border' type='text' name='nom' pattern='[\p{L}\s,&#039;\-]+' required>
-                                <label for='rec-prenom'>Prénom</label><input id='rec-prenom' class='w3-input w3-border' type='text' name='prenom' pattern='[\p{L}\s,&#039;\-]+' required>
-                                <label for='rec-date'>Date</label><input id='rec-date' class='w3-input w3-border' type='text' name='date' pattern='\d{2}/\d{2}/\d{4}' placeholder='jj/mm/aaaa' required>
-                                <label for='rec-lieu'>Lieu</label><input id='rec-lieu' class='w3-input w3-border' type='text' name='lieu' pattern='[\p{L}\s,&#039;\-]+' required>";
+                                <h2>Nouveau record : " . e($discipline) . "</h2>
+                                <label for='rec-nom'>Nom</label><input id='rec-nom' class='w3-input w3-border' type='text' name='nom' value='" . e($saisie['nom']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>
+                                <label for='rec-prenom'>Prénom</label><input id='rec-prenom' class='w3-input w3-border' type='text' name='prenom' value='" . e($saisie['prenom']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>
+                                <label for='rec-date'>Date</label><input id='rec-date' class='w3-input w3-border' type='text' name='date' value='" . e($saisie['date']) . "' pattern='\d{2}/\d{2}/\d{4}' placeholder='jj/mm/aaaa' required>
+                                <label for='rec-lieu'>Lieu</label><input id='rec-lieu' class='w3-input w3-border' type='text' name='lieu' value='" . e($saisie['lieu']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>";
 
                     if ($discipline == 'Laser Run') {
-                        echo "<label for='rec-temps'>Temps</label><input id='rec-temps' class='w3-input w3-border' type='text' name='temps' pattern='(?:[0-9]{2}&#039;[0-9]{2}|[0-9]&#039;[0-9]{2})' placeholder='mm&#039;ss' required><br>";
+                        echo "<label for='rec-temps'>Temps</label><input id='rec-temps' class='w3-input w3-border' type='text' name='temps' value='" . e($saisie['temps']) . "' pattern='(?:[0-9]{2}[&#039;’][0-9]{2}|[0-9][&#039;’][0-9]{2})' placeholder='mm&#039;ss' required><br>";
                     } else {
-                        echo "<label for='rec-points'>Points</label><input id='rec-points' class='w3-input w3-border' type='text' name='points' pattern='[0-9]+' required><br>";
+                        echo "<label for='rec-points'>Points</label><input id='rec-points' class='w3-input w3-border' type='text' name='points' value='" . e($saisie['points']) . "' pattern='[0-9]+' required><br>";
                     }
 
                     if ($discipline == 'Laser Run') {
@@ -730,21 +855,76 @@ function changeRecord()
                     </select>";
                     }
 
-                    echo "<input type='hidden' name='discipline' value='$discipline'>
+                    if (in_array($discipline, RECORD_DISCIPLINES_PERIODES, true)) {
+                        $avant = $saisie['periode'] === 'avant';
+                        echo "<fieldset id='rec-periode' class='periode-record' hidden disabled>
+                            <div class='choix' role='radiogroup' aria-label='Période du record'>
+                                <label><input type='radio' name='periode' value='avant'" . ($avant ? ' checked' : '') . "> " . e(RECORD_PERIODES['avant']) . "</label>
+                                <label><input type='radio' name='periode' value='depuis'" . ($avant ? '' : ' checked') . "> " . e(RECORD_PERIODES['depuis']) . "</label>
+                            </div>
+                            <div id='rec-confirmation' hidden>
+                                <p>À utiliser seulement pour corriger une erreur : seule la catégorie choisie est modifiée.</p>
+                                <div class='choix'><label><input type='checkbox' name='confirme_avant' value='1'> Je confirme la correction de l'ancien record</label></div>
+                            </div>
+                        </fieldset>";
+                    }
+
+                    echo "<input type='hidden' name='discipline' value='" . e($discipline) . "'>
                         <input class='w3-button' type='submit' value='Enregistrer'>
                     </form></div></div>";
-                }
-                if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['categorie'])) {
-                    $data = json_decode(file_get_contents('record.json'), true);
-                    $discipline = $_POST['discipline'];
-                    $cat = $_POST['categorie'];
-                    $newnom = $_POST['nom'];
-                    $newprenom = $_POST['prenom'];
-                    $newdate = $_POST['date'];
-                    $newlieu = $_POST['lieu'];
 
-                    if ($discipline == 'Laser Run') {
-                        $newtemps = $_POST['temps'];
+                    // Rétablit la catégorie après une erreur et n'affiche la période que pour les catégories concernées
+                    echo "<script>
+                    (function () {
+                        var categorie = document.getElementById('rec-cat');
+                        var choisie = " . json_encode(ctype_digit($saisie['categorie']) ? $saisie['categorie'] : '') . ";
+                        if (choisie && categorie.querySelector('option[value=\"' + choisie + '\"]')) categorie.value = choisie;
+
+                        var periode = document.getElementById('rec-periode');
+                        if (!periode) return;
+                        var concernees = " . json_encode(array_map('strval', RECORD_CATEGORIES_PERIODES)) . ";
+                        var avant = periode.querySelector('[value=avant]');
+                        var depuis = periode.querySelector('[value=depuis]');
+                        var confirmation = document.getElementById('rec-confirmation');
+                        var confirme = confirmation.querySelector('input');
+                        function ajuster() {
+                            var visible = concernees.indexOf(categorie.value) !== -1;
+                            periode.hidden = periode.disabled = !visible;
+                            confirmation.hidden = confirme.disabled = !avant.checked;
+                            confirme.required = avant.checked;
+                        }
+                        categorie.addEventListener('change', function () {
+                            depuis.checked = true;
+                            confirme.checked = false;
+                            ajuster();
+                        });
+                        periode.addEventListener('change', ajuster);
+                        window.addEventListener('pageshow', ajuster);
+                        ajuster();
+                    })();
+                    </script>";
+                }
+                if ($formSubmitted) {
+                    $cat = (int) $saisie['categorie'];
+                    $newnom = $saisie['nom'];
+                    $newprenom = $saisie['prenom'];
+                    $newdate = $saisie['date'];
+                    $newlieu = $saisie['lieu'];
+                    $champ = RECORD_CHAMPS[$discipline];
+
+                    if ($saisie['periode'] === 'depuis') {
+                        $data[$discipline] = record_ajouter_depuis_2026($data[$discipline], $cat, $champ, [
+                            'nom' => $newnom,
+                            'prenom' => $newprenom,
+                            'date' => $newdate,
+                            $champ => $saisie[$champ],
+                            'lieux' => $newlieu,
+                        ]);
+                    } elseif ($saisie['periode'] === 'avant') {
+                        // Correction d'un ancien record : aucune autre catégorie n'est modifiée
+                        $data[$discipline][$cat][$champ] = $saisie[$champ];
+                    } elseif ($discipline == 'Laser Run') {
+                        $newtemps = $saisie['temps'];
                         $data[$discipline][$cat]['temps'] = $newtemps;
                         list($minutes, $seconds) = explode("'", $newtemps);
                         $totalSeconds = $minutes * 60 + $seconds;
@@ -760,83 +940,7 @@ function changeRecord()
                         } else {
                             $totalSeconds3 = 3600;
                         }
-                        if ($data[$discipline][12]['temps'] != "-") {
-                            list($minutes12, $seconds12) = explode("'", $data[$discipline][12]['temps']);
-                            $totalSeconds12 = $minutes12 * 60 + $seconds12;
-                        } else {
-                            $totalSeconds12 = 3600;
-                        }
-                        if ($data[$discipline][13]['temps'] != "-") {
-                            list($minutes13, $seconds13) = explode("'", $data[$discipline][13]['temps']);
-                            $totalSeconds13 = $minutes13 * 60 + $seconds13;
-                        } else {
-                            $totalSeconds13 = 3600;
-                        }
-                        if ($data[$discipline][14]['temps'] != "-") {
-                            list($minutes14, $seconds14) = explode("'", $data[$discipline][14]['temps']);
-                            $totalSeconds14 = $minutes14 * 60 + $seconds14;
-                        } else {
-                            $totalSeconds14 = 3600;
-                        }
-                        if ($data[$discipline][15]['temps'] != "-") {
-                            list($minutes15, $seconds15) = explode("'", $data[$discipline][15]['temps']);
-                            $totalSeconds15 = $minutes15 * 60 + $seconds15;
-                        } else {
-                            $totalSeconds15 = 3600;
-                        }
-                        if ($cat == 10 and ($totalSeconds < $totalSeconds12)) {
-                            if ($cat == 10 and ($totalSeconds < $totalSeconds14)) {
-                                $data[$discipline][14]['nom'] = $newnom;
-                                $data[$discipline][14]['prenom'] = $newprenom;
-                                $data[$discipline][14]['date'] = $newdate;
-                                $data[$discipline][14]['lieux'] = $newlieu;
-                                $data[$discipline][14]['temps'] = $newtemps;
-
-                                $data[$discipline][12]['nom'] = $newnom;
-                                $data[$discipline][12]['prenom'] = $newprenom;
-                                $data[$discipline][12]['date'] = $newdate;
-                                $data[$discipline][12]['lieux'] = $newlieu;
-                                $data[$discipline][12]['temps'] = $newtemps;
-                            } else {
-                                $data[$discipline][12]['nom'] = $newnom;
-                                $data[$discipline][12]['prenom'] = $newprenom;
-                                $data[$discipline][12]['date'] = $newdate;
-                                $data[$discipline][12]['lieux'] = $newlieu;
-                                $data[$discipline][12]['temps'] = $newtemps;
-                            }
-                        } elseif ($cat == 12 and ($totalSeconds < $totalSeconds14)) {
-                            $data[$discipline][14]['nom'] = $newnom;
-                            $data[$discipline][14]['prenom'] = $newprenom;
-                            $data[$discipline][14]['date'] = $newdate;
-                            $data[$discipline][14]['lieux'] = $newlieu;
-                            $data[$discipline][14]['temps'] = $newtemps;
-                        } else if ($cat == 11 and ($totalSeconds < $totalSeconds13)) {
-                            if ($cat == 11 and ($totalSeconds < $totalSeconds15)) {
-                                $data[$discipline][15]['nom'] = $newnom;
-                                $data[$discipline][15]['prenom'] = $newprenom;
-                                $data[$discipline][15]['date'] = $newdate;
-                                $data[$discipline][15]['lieux'] = $newlieu;
-                                $data[$discipline][15]['temps'] = $newtemps;
-
-                                $data[$discipline][13]['nom'] = $newnom;
-                                $data[$discipline][13]['prenom'] = $newprenom;
-                                $data[$discipline][13]['date'] = $newdate;
-                                $data[$discipline][13]['lieux'] = $newlieu;
-                                $data[$discipline][13]['temps'] = $newtemps;
-                            } else {
-                                $data[$discipline][13]['nom'] = $newnom;
-                                $data[$discipline][13]['prenom'] = $newprenom;
-                                $data[$discipline][13]['date'] = $newdate;
-                                $data[$discipline][13]['lieux'] = $newlieu;
-                                $data[$discipline][13]['temps'] = $newtemps;
-                            }
-                        } else if ($cat == 13 and ($totalSeconds < $totalSeconds15)) {
-                            $data[$discipline][15]['nom'] = $newnom;
-                            $data[$discipline][15]['prenom'] = $newprenom;
-                            $data[$discipline][15]['date'] = $newdate;
-                            $data[$discipline][15]['lieux'] = $newlieu;
-                            $data[$discipline][15]['temps'] = $newtemps;
-                        } else if ($cat == 0 and ($totalSeconds < $totalSeconds2)) {
+                        if ($cat == 0 and ($totalSeconds < $totalSeconds2)) {
                             $data[$discipline][2]['nom'] = $newnom;
                             $data[$discipline][2]['prenom'] = $newprenom;
                             $data[$discipline][2]['date'] = $newdate;
@@ -850,7 +954,7 @@ function changeRecord()
                             $data[$discipline][3]['temps'] = $newtemps;
                         }
                     } else {
-                        $newpoints = $_POST['points'];
+                        $newpoints = $saisie['points'];
                         $data[$discipline][$cat]['points'] = $newpoints;
                         if ($discipline == 'Pentathlon') {
                             if ($cat == 3 and ($newpoints > $data[$discipline][5]['points'] or $data[$discipline][5]['points'] == "-")) {
@@ -949,53 +1053,7 @@ function changeRecord()
                                 }
                             }
                         } else if ($discipline == 'Triathlé') {
-                            if ($cat == 11 and ($newpoints > $data[$discipline][13]['points']  or $data[$discipline][13]['points'] == "-")) {
-                                if ($newpoints > $data[$discipline][15]['points'] or $data[$discipline][15]['points'] == "-") {
-                                    $data[$discipline][15]['nom'] = $newnom;
-                                    $data[$discipline][15]['prenom'] = $newprenom;
-                                    $data[$discipline][15]['date'] = $newdate;
-                                    $data[$discipline][15]['lieux'] = $newlieu;
-                                    $data[$discipline][15]['points'] = $newpoints;
-
-                                    $data[$discipline][13]['nom'] = $newnom;
-                                    $data[$discipline][13]['prenom'] = $newprenom;
-                                    $data[$discipline][13]['date'] = $newdate;
-                                    $data[$discipline][13]['lieux'] = $newlieu;
-                                    $data[$discipline][13]['points'] = $newpoints;
-                                } else {
-                                    $data[$discipline][13]['nom'] = $newnom;
-                                    $data[$discipline][13]['prenom'] = $newprenom;
-                                    $data[$discipline][13]['date'] = $newdate;
-                                    $data[$discipline][13]['lieux'] = $newlieu;
-                                    $data[$discipline][13]['points'] = $newpoints;
-                                }
-                            } else if ($cat == 13 and ($newpoints > $data[$discipline][15]['points']  or $data[$discipline][15]['points'] == "-")) {
-                                $data[$discipline][15]['nom'] = $newnom;
-                                $data[$discipline][15]['prenom'] = $newprenom;
-                                $data[$discipline][15]['date'] = $newdate;
-                                $data[$discipline][15]['lieux'] = $newlieu;
-                                $data[$discipline][15]['points'] = $newpoints;
-                            } else if ($cat == 10 and ($newpoints > $data[$discipline][12]['points']  or $data[$discipline][12]['points'] == "-")) {
-                                if ($newpoints > $data[$discipline][14]['points'] or $data[$discipline][14]['points'] == "-") {
-                                    $data[$discipline][14]['nom'] = $newnom;
-                                    $data[$discipline][14]['prenom'] = $newprenom;
-                                    $data[$discipline][14]['date'] = $newdate;
-                                    $data[$discipline][14]['lieux'] = $newlieu;
-                                    $data[$discipline][14]['points'] = $newpoints;
-
-                                    $data[$discipline][12]['nom'] = $newnom;
-                                    $data[$discipline][12]['prenom'] = $newprenom;
-                                    $data[$discipline][12]['date'] = $newdate;
-                                    $data[$discipline][12]['lieux'] = $newlieu;
-                                    $data[$discipline][12]['points'] = $newpoints;
-                                } else {
-                                    $data[$discipline][12]['nom'] = $newnom;
-                                    $data[$discipline][12]['prenom'] = $newprenom;
-                                    $data[$discipline][12]['date'] = $newdate;
-                                    $data[$discipline][12]['lieux'] = $newlieu;
-                                    $data[$discipline][12]['points'] = $newpoints;
-                                }
-                            } else if ($cat == 0 and ($newpoints > $data[$discipline][2]['points']  or $data[$discipline][2]['points'] == "-")) {
+                            if ($cat == 0 and ($newpoints > $data[$discipline][2]['points']  or $data[$discipline][2]['points'] == "-")) {
                                 $data[$discipline][2]['nom'] = $newnom;
                                 $data[$discipline][2]['prenom'] = $newprenom;
                                 $data[$discipline][2]['date'] = $newdate;
@@ -1011,13 +1069,20 @@ function changeRecord()
                         }
                     }
 
-                    $data[$discipline][$cat]['nom'] = $newnom;
-                    $data[$discipline][$cat]['prenom'] = $newprenom;
-                    $data[$discipline][$cat]['date'] = $newdate;
-                    $data[$discipline][$cat]['lieux'] = $newlieu;
+                    if ($saisie['periode'] !== 'depuis') {
+                        $data[$discipline][$cat]['nom'] = $newnom;
+                        $data[$discipline][$cat]['prenom'] = $newprenom;
+                        $data[$discipline][$cat]['date'] = $newdate;
+                        $data[$discipline][$cat]['lieux'] = $newlieu;
+                    }
 
                     // Sauvegardez le tableau mis à jour dans le fichier JSON
-                    file_put_contents('record.json', json_encode($data, JSON_PRETTY_PRINT));
+                    $json = json_encode($data, JSON_PRETTY_PRINT);
+                    if ($json !== false && @file_put_contents('record.json', $json, LOCK_EX) === strlen($json)) {
+                        message_admin('Record enregistré.');
+                    } else {
+                        message_admin("Le record n'a pas pu être enregistré : le fichier des records n'est pas accessible en écriture.", 'erreur');
+                    }
                 }
             }
             // Affichez le bouton pour un nouveau record uniquement après que le formulaire a été soumis avec succès

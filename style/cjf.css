@@ -547,12 +547,14 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .tableau .vide { color: #9aa6b8; }
 .tableau .perf { font-family: var(--display); font-weight: 700; font-size: 1.15rem; color: var(--marine); }
 .tableau .cat { font-weight: 700; color: var(--marine); white-space: nowrap; }
+.tableau .periode { display: block; font-size: .8rem; font-weight: 600; color: var(--granite); }
 
 @media (max-width: 720px) {
   .tableau--empile thead { display: none; }
   .tableau--empile tr { display: block; padding: 12px 16px; border-bottom: 1px solid var(--trait); }
   .tableau--empile td { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border: 0; }
   .tableau--empile td::before { content: attr(data-title); font-weight: 600; color: var(--granite); }
+  .tableau--empile .cat > span { text-align: right; }
 }
 
 /* ---------------------------------------------------------------------
@@ -712,6 +714,7 @@ form > input[type="submit"], form > button[type="submit"], form .w3-button[type=
 .choix { display: grid; gap: 8px; margin: 10px 0 4px; }
 .choix label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; background: var(--ecume); border-radius: var(--r-petit); cursor: pointer; font-weight: 600; }
 .choix label:hover { background: var(--bleu-clair); }
+.periode-record { border: 0; margin: 0; padding: 0; }
 
 .message { padding: 14px 18px; border-radius: var(--r-petit); margin: 0 0 20px; font-weight: 600; }
 .message--ok { background: #e2f6ec; color: #11613a; border-left: 4px solid var(--vert); }
