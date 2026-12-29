@@ -611,13 +611,16 @@ function record_ajouter_depuis_2026($entrees, $cat, $champ, $record)
     return $entrees;
 }
 
-/** Champs du formulaire de record, toujours sous forme de texte (vide si absent ou mal formé). */
+/**
+ * Champs du formulaire de record, toujours sous forme de texte (vide si absent ou mal formé).
+ * Les téléphones tapent souvent une apostrophe courbe : elle est ramenée à l'apostrophe droite.
+ */
 function record_saisie()
 {
     $saisie = [];
     foreach (['nom', 'prenom', 'date', 'lieu', 'temps', 'points', 'categorie', 'periode', 'confirme_avant'] as $nom) {
         $valeur = $_POST[$nom] ?? '';
-        $saisie[$nom] = is_string($valeur) ? $valeur : '';
+        $saisie[$nom] = is_string($valeur) ? str_replace('’', "'", $valeur) : '';
     }
     return $saisie;
 }
@@ -737,13 +740,13 @@ function changeRecord()
                         <div class='w3-content'>
                             <form class='formulaire' action='' method='POST' enctype='multipart/form-data'>
                                 <h2>Nouveau record : " . e($discipline) . "</h2>
-                                <label for='rec-nom'>Nom</label><input id='rec-nom' class='w3-input w3-border' type='text' name='nom' value='" . e($saisie['nom']) . "' pattern='[\p{L}\s,&#039;\-]+' required>
-                                <label for='rec-prenom'>Prénom</label><input id='rec-prenom' class='w3-input w3-border' type='text' name='prenom' value='" . e($saisie['prenom']) . "' pattern='[\p{L}\s,&#039;\-]+' required>
+                                <label for='rec-nom'>Nom</label><input id='rec-nom' class='w3-input w3-border' type='text' name='nom' value='" . e($saisie['nom']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>
+                                <label for='rec-prenom'>Prénom</label><input id='rec-prenom' class='w3-input w3-border' type='text' name='prenom' value='" . e($saisie['prenom']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>
                                 <label for='rec-date'>Date</label><input id='rec-date' class='w3-input w3-border' type='text' name='date' value='" . e($saisie['date']) . "' pattern='\d{2}/\d{2}/\d{4}' placeholder='jj/mm/aaaa' required>
-                                <label for='rec-lieu'>Lieu</label><input id='rec-lieu' class='w3-input w3-border' type='text' name='lieu' value='" . e($saisie['lieu']) . "' pattern='[\p{L}\s,&#039;\-]+' required>";
+                                <label for='rec-lieu'>Lieu</label><input id='rec-lieu' class='w3-input w3-border' type='text' name='lieu' value='" . e($saisie['lieu']) . "' pattern='[\p{L}\s,&#039;’\-]+' required>";
 
                     if ($discipline == 'Laser Run') {
-                        echo "<label for='rec-temps'>Temps</label><input id='rec-temps' class='w3-input w3-border' type='text' name='temps' value='" . e($saisie['temps']) . "' pattern='(?:[0-9]{2}&#039;[0-9]{2}|[0-9]&#039;[0-9]{2})' placeholder='mm&#039;ss' required><br>";
+                        echo "<label for='rec-temps'>Temps</label><input id='rec-temps' class='w3-input w3-border' type='text' name='temps' value='" . e($saisie['temps']) . "' pattern='(?:[0-9]{2}[&#039;’][0-9]{2}|[0-9][&#039;’][0-9]{2})' placeholder='mm&#039;ss' required><br>";
                     } else {
                         echo "<label for='rec-points'>Points</label><input id='rec-points' class='w3-input w3-border' type='text' name='points' value='" . e($saisie['points']) . "' pattern='[0-9]+' required><br>";
                     }
